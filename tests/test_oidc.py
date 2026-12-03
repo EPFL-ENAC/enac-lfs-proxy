@@ -1,0 +1,115 @@
+"""CI tokens (OIDC) through /internal/auth-check: who may read and write which LFS repository."""
+
+import os
+import time
+
+os.environ.setdefault("GITHUB_CLIENT_ID", "test")
+os.environ.setdefault("GITHUB_CLIENT_SECRET", "test")
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+from jose import jwk, jwt
+
+from api.config import OidcIssuer, config
+from api.main import app
+from api.services import oidc
+
+GITHUB = "https://token.actions.githubusercontent.com"
+GITLAB = "https://gitlab.example"
+DATA = "EPFL-ENAC/data"
+
+
+def make_key(kid: str):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    public = jwk.construct(key.public_key(), "RS256").to_dict() | {"kid": kid, "use": "sig", "alg": "RS256"}
+    return pem, public
+
+
+PEM, PUBLIC = make_key("k1")
+OTHER_PEM, _ = make_key("k1")
+
+
+@pytest.fixture(autouse=True)
+def setup(monkeypatch):
+    async def fetch_jwks(issuer):
+        return {"keys": [PUBLIC]}
+
+    monkeypatch.setattr(oidc, "fetch_jwks", fetch_jwks)
+    monkeypatch.setattr(
+        config,
+        "OIDC_ISSUERS",
+        {GITHUB: OidcIssuer(claim="repository"), GITLAB: OidcIssuer(claim="project_path", owners=["EPFL-ENAC"])},
+    )
+    monkeypatch.setattr(config, "OIDC_READ_GRANTS", {DATA: ["EPFL-ENAC/site"]})
+    oidc._jwks_cache.clear()
+
+
+def token(pem=PEM, algorithm="RS256", **claims):
+    claims = {"iss": GITHUB, "aud": "enac-lfs", "exp": time.time() + 300, "ref": "refs/heads/main"} | claims
+    return jwt.encode(claims, pem, algorithm=algorithm, headers={"kid": "k1"})
+
+
+def check(tok, method="POST", repo=DATA, bearer=False):
+    """Status of the auth check for `method` on `repo`: POST is a read (batch), PUT is a write."""
+    auth = {"auth": ("git", tok)} if not bearer else {"headers": {"Authorization": f"Bearer {tok}"}}
+    headers = {"X-Original-URL": f"https://lfs/api/{repo}/objects/batch", "X-Original-Method": method}
+    headers |= auth.pop("headers", {})
+    return TestClient(app).get("/internal/auth-check", headers=headers, **auth).status_code
+
+
+def test_own_repository():
+    own = token(repository=DATA)
+    assert check(own) == 200
+    assert check(own, bearer=True) == 200
+    assert check(own, "PUT") == 200
+    assert check(token(repository="epfl-enac/DATA")) == 200  # GitHub names ignore case
+
+
+def test_write_needs_a_listed_branch():
+    assert check(token(repository=DATA, ref="refs/heads/feature"), "PUT") == 403
+    assert check(token(repository=DATA, ref="refs/pull/3/merge"), "PUT") == 403
+    assert check(token(repository=DATA, ref="refs/tags/main"), "PUT") == 403
+    assert check(token(repository=DATA, ref="refs/heads/feature")) == 200
+
+
+def test_other_repository():
+    assert check(token(repository="EPFL-ENAC/other")) == 403
+    assert check(token(repository="evil/data")) == 403
+    # A read grant gives no write.
+    assert check(token(repository="EPFL-ENAC/site")) == 200
+    assert check(token(repository="EPFL-ENAC/site"), "PUT") == 403
+
+
+def test_gitlab():
+    base = {"iss": GITLAB, "ref": "main", "ref_type": "branch", "ref_protected": "true"}
+    assert check(token(**base, project_path=DATA), "PUT") == 200
+    assert check(token(**base | {"ref_protected": "false"}, project_path=DATA), "PUT") == 403
+    assert check(token(**base | {"ref_type": "tag"}, project_path=DATA), "PUT") == 403
+    # The issuer speaks for its listed owners only.
+    assert check(token(**base, project_path="someone/repo"), repo="someone/repo") == 403
+    # The claim of another issuer does not count.
+    assert check(token(**base, repository=DATA)) == 403
+
+
+def test_invalid_tokens():
+    assert check(token(repository=DATA, aud="other")) == 401
+    assert check(token(repository=DATA, exp=time.time() - 10)) == 401
+    assert check(token(pem=OTHER_PEM, repository=DATA)) == 401
+    assert check(token(pem="secret", algorithm="HS256", repository=DATA)) == 401
+    no_exp = jwt.encode({"iss": GITHUB, "aud": "enac-lfs", "repository": DATA}, PEM, "RS256", headers={"kid": "k1"})
+    assert check(no_exp) == 401
+    # HS256 signed with the public key (algorithm confusion).
+    assert check(token(pem=str(PUBLIC["n"]), algorithm="HS256", repository=DATA)) == 401
+
+
+def test_unknown_issuer_takes_the_basic_path(monkeypatch):
+    """Not a trusted issuer: the token goes to the GitHub permission path, here refused by the IP rule."""
+    assert check(token(iss="https://evil.example", repository=DATA)) == 403
+    monkeypatch.setattr(config, "FULL_ACCESS_USERNAME", "git")
+    monkeypatch.setattr(config, "FULL_ACCESS_TOKEN", "full")
+    assert check("full", "PUT") == 200
