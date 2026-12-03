@@ -24,6 +24,7 @@ dev = [
     "dotenv>=0.9.9",
     "mypy>=1.18.2",
 	"pre-commit~=4.4.0",
+    "pytest>=9.0.3",
     "ruff>=0.14.5",
 ]
 

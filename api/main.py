@@ -10,6 +10,7 @@ from starlette.background import BackgroundTask
 
 from api.config import config
 from api.models.auth import GitHubPermissions
+from api.services import oidc
 from api.services.auth import check_repository_access, get_user_permissions
 from api.services.ip import ensure_ip_allowed
 from api.views.auth import router as auth_router
@@ -124,11 +125,11 @@ async def proxy_request(request: Request, method: str, path: str, query_params: 
 
 async def authorize(request: Request, owner: str, repo: str, method: str, client_ip: str) -> Response | None:
     """
-    None if `method` may run on `owner/repo` with the request's Basic credentials, else the
+    None if `method` may run on `owner/repo` with the request's credentials, else the
     401 to send back. Insufficient permissions raise a 403 (and GitHub errors their own code).
-    The full access token always passes. Other credentials are filtered by IP and permissions.
+    A CI token (OIDC) passes on its claims. The full access token always passes.
+    Other credentials are filtered by IP and permissions.
     """
-    # Extract username and token from HTTP Basic Authentication
     username = None
     token = None
     auth_header = request.headers.get("authorization")
@@ -142,6 +143,8 @@ async def authorize(request: Request, owner: str, repo: str, method: str, client
             username, token = decoded_credentials.split(":", 1)
         except (ValueError, UnicodeDecodeError):
             logger.warning(f"Invalid Basic auth header format in access attempt to {owner}/{repo} from {client_ip}")
+    elif scheme.lower() == "bearer":
+        username, token = "bearer", encoded_credentials.strip()
 
     if not username or not token:
         logger.info(f"Missing basic auth info in access attempt to {owner}/{repo} from {client_ip}")
@@ -149,6 +152,19 @@ async def authorize(request: Request, owner: str, repo: str, method: str, client
             status_code=401,
             headers={"WWW-Authenticate": 'Basic realm="Git LFS Repository"'},
         )
+
+    # A CI token (JWT of a trusted issuer), as the Basic password or as a Bearer token.
+    # It carries its own identity: no IP rule, and no fallback to the paths below.
+    issuer = oidc.unverified_issuer(token)
+    if issuer:
+        identity, permissions = oidc.permissions(await oidc.verify(token, issuer), owner, repo)
+        if not check_repository_access(method, permissions):
+            logger.info(f"Forbidden: {method.upper()} {owner}/{repo} by {identity}")
+            raise HTTPException(
+                status_code=403, detail=f"Insufficient permissions to {method.upper()} in {owner}/{repo}"
+            )
+        logger.info(f"lfs {method.upper()} {owner}/{repo} by {identity}")
+        return None
 
     # Admin access for internal API token
     if (
