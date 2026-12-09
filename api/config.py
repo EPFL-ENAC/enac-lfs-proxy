@@ -1,6 +1,20 @@
 from functools import lru_cache
 
+from pydantic import BaseModel
 from pydantic_settings import BaseSettings
+
+
+class OidcIssuer(BaseModel):
+    # Claim that names the caller: "repository" (GitHub Actions), "project_path" (GitLab CI),
+    # "azp" (the client ID of a Keycloak service account).
+    claim: str
+    # Owners this issuer may speak for. Empty: any. Set it for GitLab, where a user can
+    # create a group with the name of a GitHub organization.
+    owners: list[str] = []
+    # Service accounts only: the client ID must start with this prefix, for example "lfs:".
+    # "lfs:owner" reads every repository of owner, "lfs:owner:write" also writes them,
+    # and "lfs:owner/repo" reads and writes repo.
+    prefix: str = ""
 
 
 class Config(BaseSettings):
@@ -14,6 +28,15 @@ class Config(BaseSettings):
     GITHUB_CLIENT_ID: str
     GITHUB_CLIENT_SECRET: str
     GITHUB_PERMISSIONS_CACHE_TTL_SECONDS: int = 60
+
+    # Tokens of trusted issuers (OIDC). A CI job writes its own repository from these branches.
+    OIDC_AUDIENCE: str = "enac-lfs"
+    OIDC_ISSUERS: dict[str, OidcIssuer] = {
+        "https://token.actions.githubusercontent.com": OidcIssuer(claim="repository"),
+    }
+    OIDC_WRITE_BRANCHES: list[str] = ["main", "dev", "stage"]
+    # A CI job of one of these owners reads every LFS repository of its own owner.
+    OIDC_READ_OWNERS: list[str] = []
 
 
 @lru_cache()
