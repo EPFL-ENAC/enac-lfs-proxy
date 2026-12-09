@@ -26,22 +26,22 @@ make run
 # 🔑 CI tokens (OIDC)
 
 A GitHub Actions or GitLab CI job needs no secret. It asks its platform for a
-signed token (a JWT) with the audience `enac-lfs`, and sends it as the Basic
-password or as a Bearer token. The proxy checks the signature with the
+signed token (a JWT) with the audience `enac-lfs`. It sends the token as the
+Basic password or as a Bearer token. The proxy checks the signature with the
 issuer's public keys, then the audience and the expiry. The token says which
 repository and which ref the job runs for:
 
 - A job reads the LFS repository that has the same `owner/repo` name.
 - A job writes to it only from a branch in `OIDC_WRITE_BRANCHES`. On GitLab the branch must also be protected.
-- A job reads another LFS repository only if `OIDC_READ_GRANTS` lists it.
+- If `OIDC_READ_GRANTS` lists a job's repository for another LFS repository, the job reads it.
 - The IP rule does not apply to these tokens.
 
 | Variable | Default | Role |
 | --- | --- | --- |
 | `OIDC_AUDIENCE` | `enac-lfs` | The `aud` a token must carry. |
-| `OIDC_ISSUERS` | GitHub Actions | Trusted issuers: the claim that holds `owner/repo`, and the owners the issuer may speak for (empty: any). |
-| `OIDC_WRITE_BRANCHES` | `["main","dev"]` | Branches whose jobs may write. |
-| `OIDC_READ_GRANTS` | `{}` | LFS repository → other repositories whose jobs may read it. |
+| `OIDC_ISSUERS` | GitHub Actions | Trusted issuers: the claim that holds `owner/repo`, and the owners that the issuer can speak for (empty: any). |
+| `OIDC_WRITE_BRANCHES` | `["main","dev"]` | Branches whose jobs can write. |
+| `OIDC_READ_GRANTS` | `{}` | LFS repository → other repositories whose jobs can read it. |
 
 Each value is JSON. To trust the EPFL GitLab too:
 
@@ -58,7 +58,7 @@ with the name of a GitHub organization can read and write its LFS files.
 A backend is not a CI job, so it has no repository and no branch. It gets a
 token from a Keycloak client with the client credentials grant. The token
 carries the client ID in `azp`. The issuer's `writers` list names the LFS
-repositories that each client may read and write:
+repositories that each client can read and write:
 
 ```sh
 OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://<keycloak>/realms/<realm>":{"claim":"azp","writers":{"EPFL-ENAC/eesd-modern-masonry-walls-data":["lfs-eesd-mmw-db"]}}}
