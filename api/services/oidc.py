@@ -84,6 +84,9 @@ def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermiss
     """
     issuer = config.OIDC_ISSUERS[claims["iss"]]
     source = str(claims.get(issuer.claim, ""))
+    if issuer.claim not in CI_CLAIMS:
+        # A service account counts only with the prefix, then the rest is its scope.
+        source = source[len(issuer.prefix) :] if source.startswith(issuer.prefix) else ""
     ref = str(claims.get("ref", ""))
     identity = f"{claims['iss']} {source}@{ref}"
     none = GitHubPermissions(pull=False, push=False, admin=False)
@@ -93,9 +96,11 @@ def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermiss
         return identity, none
     own = source.lower() == f"{owner}/{repo}".lower()
 
-    # A service account (a backend) has no branch: it reads and writes its own repository.
+    # A service account has no branch. "owner/repo" reads and writes that repository.
+    # "owner" alone reads every repository of that owner.
     if issuer.claim not in CI_CLAIMS:
-        return identity, GitHubPermissions(pull=own, push=own, admin=False)
+        owner_wide = "/" not in source and source.lower() == owner.lower()
+        return identity, GitHubPermissions(pull=own or owner_wide, push=own, admin=False)
 
     same_owner = source_owner == owner.lower()
     org_read = same_owner and source_owner in [o.lower() for o in config.OIDC_READ_OWNERS]

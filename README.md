@@ -53,22 +53,28 @@ OIDC_READ_OWNERS=["EPFL-ENAC"]
 Set `owners` for GitLab. If you do not, a GitLab user who creates a group
 with the name of a GitHub organization can read and write its LFS files.
 
-## Service accounts (backends and bots)
+## Service accounts (backends, bots and jobs)
 
-A backend is not a CI job, so it has no repository and no branch. It gets a
-token from a Keycloak client with the client credentials grant. The rule is
-a naming convention: the client ID is the name of the LFS repository, for
-example `EPFL-ENAC/eesd-modern-masonry-walls-data`. The client reads and
-writes that repository only. No list in this configuration names it.
+A backend or a Kubernetes job is not a CI job, so it has no repository and
+no branch. It gets a token from a Keycloak client with the client
+credentials grant. The client ID says what the client can do:
+
+| Client ID | Reads | Writes |
+| --- | --- | --- |
+| `lfs:EPFL-ENAC` | Every LFS repository of `EPFL-ENAC` | Nothing |
+| `lfs:EPFL-ENAC/my-data` | `EPFL-ENAC/my-data` | `EPFL-ENAC/my-data` |
+
+A client ID without the `lfs:` prefix gets no access. Other applications
+have clients in the same realm, and the prefix keeps them out.
 
 ```sh
-OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://<keycloak>/realms/<realm>":{"claim":"azp","owners":["EPFL-ENAC"]}}
+OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://enac-it-sso2.epfl.ch/realms/EPFL":{"claim":"azp","owners":["EPFL-ENAC"],"prefix":"lfs:"}}
 ```
 
 The Keycloak client needs service accounts only, RS256 signatures, and an
 audience mapper that adds `enac-lfs` to the access token. A person who can
-create a client with a repository name can write that repository, so only
-ENAC-IT creates clients in this realm.
+create a client with the `lfs:` prefix gets that access, so only ENAC-IT
+creates these clients.
 
 ## GitHub Actions
 

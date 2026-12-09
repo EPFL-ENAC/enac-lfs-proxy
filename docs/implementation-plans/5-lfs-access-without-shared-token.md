@@ -23,7 +23,8 @@ The proxy compares the proved name with the path of the request.
 | Caller | Proof of the repository | Reads | Writes |
 | --- | --- | --- | --- |
 | CI job, GitHub or GitLab | The platform signs the repository name (OIDC token) | Every repository of its organization | Its own repository, from `main`, `dev` or `stage` |
-| Backend | The Keycloak client ID is the repository name | Its repository | Its repository |
+| Backend | Keycloak client ID `lfs:<owner>/<repo>` | Its repository | Its repository |
+| Job or backend that reads | Keycloak client ID `lfs:<owner>` | Every repository of the owner | Nothing |
 | Person | GitHub permission on the repository | What GitHub allows | What GitHub allows |
 | Break-glass account | The full-access token, in Infisical only | All | All |
 
@@ -36,8 +37,10 @@ write client.
 1. CI jobs use the OIDC token of their platform. They keep no secret (D1 A).
 2. A CI job of a trusted organization reads every LFS repository of that
    organization. This replaces the list of read grants (D7).
-3. Each backend that writes gets one Keycloak client. The client ID is
-   the repository name. This replaces the `writers` list (D3).
+3. Each backend that writes gets one Keycloak client, `lfs:<owner>/<repo>`.
+   One shared client, `lfs:EPFL-ENAC`, reads every EPFL-ENAC repository.
+   This replaces the `writers` list (D3). A shared write client is not
+   possible, because the proxy cannot tell which repository calls.
 4. A person without the GitHub CLI gets a token from the proxy login
    page. Git keeps it in the system keychain.
 5. The full-access token becomes a break-glass account, then retires (D5).
@@ -74,7 +77,7 @@ write client.
 ### 4. eesd: photos from the contribution form
 
 1. ENAC-IT creates the Keycloak client
-   `EPFL-ENAC/eesd-modern-masonry-walls-data`. It uses service accounts
+   `lfs:EPFL-ENAC/eesd-modern-masonry-walls-data`. It uses service accounts
    only, RS256, and an audience mapper for `enac-lfs`.
 2. Put the client secret in Infisical, for dev first.
 3. Release the library with `LfsStore` (enacit4r-contrib pull request 7).

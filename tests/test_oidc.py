@@ -47,7 +47,7 @@ def setup(monkeypatch):
         {
             GITHUB: OidcIssuer(claim="repository"),
             GITLAB: OidcIssuer(claim="project_path", owners=["EPFL-ENAC"]),
-            KEYCLOAK: OidcIssuer(claim="azp", owners=["EPFL-ENAC"]),
+            KEYCLOAK: OidcIssuer(claim="azp", owners=["EPFL-ENAC"], prefix="lfs:"),
         },
     )
     monkeypatch.setattr(config, "OIDC_READ_OWNERS", ["EPFL-ENAC"])
@@ -105,18 +105,29 @@ def test_gitlab():
 
 
 def test_service_account():
-    """A Keycloak client named like a repository reads and writes that repository only."""
-    backend = {"iss": KEYCLOAK, "azp": DATA, "aud": ["enac-lfs", "account"]}
+    """A Keycloak client "lfs:owner/repo" reads and writes that repository only."""
+    backend = {"iss": KEYCLOAK, "azp": f"lfs:{DATA}", "aud": ["enac-lfs", "account"]}
     assert check(token(**backend), "PUT") == 200
     assert check(token(**backend | {"ref": "refs/heads/feature"}), "PUT") == 200  # no branch rule
     assert check(token(**backend), repo="epfl-enac/DATA") == 200
-    # No organization read for service accounts.
     assert check(token(**backend), repo="EPFL-ENAC/other") == 403
-    assert check(token(**backend | {"azp": "lfs-backend"}), "PUT") == 403
+    # Without the prefix, a client of another application gets nothing.
+    assert check(token(**backend | {"azp": DATA}), "PUT") == 403
+    assert check(token(**backend | {"azp": DATA})) == 403
     # The issuer speaks for its listed owners only.
-    assert check(token(**backend | {"azp": "someone/repo"}), "PUT", repo="someone/repo") == 403
+    assert check(token(**backend | {"azp": "lfs:someone/repo"}), "PUT", repo="someone/repo") == 403
     # Keycloak tokens need the audience too.
     assert check(token(**backend | {"aud": "account"})) == 401
+
+
+def test_owner_wide_read_client():
+    """A Keycloak client "lfs:owner" reads every repository of that owner, and writes none."""
+    reader = {"iss": KEYCLOAK, "azp": "lfs:EPFL-ENAC", "aud": "enac-lfs"}
+    assert check(token(**reader)) == 200
+    assert check(token(**reader), repo="EPFL-ENAC/other") == 200
+    assert check(token(**reader), "PUT") == 403
+    assert check(token(**reader | {"azp": "lfs:someone"}), repo="someone/data") == 403
+    assert check(token(**reader | {"azp": "EPFL-ENAC"})) == 403
 
 
 def test_invalid_tokens():
