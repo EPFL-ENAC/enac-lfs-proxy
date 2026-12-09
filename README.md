@@ -53,6 +53,20 @@ OIDC_READ_GRANTS={"EPFL-ENAC/eesd-modern-masonry-walls-data":["EPFL-ENAC/eesd-mo
 Set `owners` for GitLab. If you do not, a GitLab user who creates a group
 with the name of a GitHub organization can read and write its LFS files.
 
+## Service accounts (backends and bots)
+
+A backend is not a CI job, so it has no repository and no branch. It gets a
+token from a Keycloak client with the client credentials grant. The token
+carries the client ID in `azp`. The issuer's `writers` list names the LFS
+repositories that each client may read and write:
+
+```sh
+OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://<keycloak>/realms/<realm>":{"claim":"azp","writers":{"EPFL-ENAC/eesd-modern-masonry-walls-data":["lfs-eesd-mmw-db"]}}}
+```
+
+The Keycloak client needs an audience mapper that adds `enac-lfs` to the
+access token. A client that is not in a `writers` list gets no access.
+
 ## GitHub Actions
 
 The job needs `permissions: id-token: write`. The token lives 5 minutes, so

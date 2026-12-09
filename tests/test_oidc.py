@@ -18,6 +18,7 @@ from api.services import oidc
 
 GITHUB = "https://token.actions.githubusercontent.com"
 GITLAB = "https://gitlab.example"
+KEYCLOAK = "https://sso.example/realms/enac"
 DATA = "EPFL-ENAC/data"
 
 
@@ -43,7 +44,11 @@ def setup(monkeypatch):
     monkeypatch.setattr(
         config,
         "OIDC_ISSUERS",
-        {GITHUB: OidcIssuer(claim="repository"), GITLAB: OidcIssuer(claim="project_path", owners=["EPFL-ENAC"])},
+        {
+            GITHUB: OidcIssuer(claim="repository"),
+            GITLAB: OidcIssuer(claim="project_path", owners=["EPFL-ENAC"]),
+            KEYCLOAK: OidcIssuer(claim="azp", writers={DATA: ["lfs-backend"]}),
+        },
     )
     monkeypatch.setattr(config, "OIDC_READ_GRANTS", {DATA: ["EPFL-ENAC/site"]})
     oidc._jwks_cache.clear()
@@ -94,6 +99,19 @@ def test_gitlab():
     assert check(token(**base, project_path="someone/repo"), repo="someone/repo") == 403
     # The claim of another issuer does not count.
     assert check(token(**base, repository=DATA)) == 403
+
+
+def test_service_account():
+    """A Keycloak client writes the repositories listed for it, from no repository and no ref."""
+    backend = {"iss": KEYCLOAK, "azp": "lfs-backend", "aud": ["enac-lfs", "account"]}
+    assert check(token(**backend), "PUT") == 200
+    assert check(token(**backend), repo="epfl-enac/DATA") == 200
+    assert check(token(**backend), repo="EPFL-ENAC/other") == 403
+    assert check(token(**backend | {"azp": "other-client"}), "PUT") == 403
+    # The list belongs to its issuer: a GitHub job named like the client gets nothing.
+    assert check(token(repository="lfs-backend"), "PUT") == 403
+    # Keycloak tokens need the audience too.
+    assert check(token(**backend | {"aud": "account"})) == 401
 
 
 def test_invalid_tokens():

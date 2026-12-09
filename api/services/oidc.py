@@ -86,6 +86,10 @@ def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermiss
     if not source or (issuer.owners and source_owner not in [o.lower() for o in issuer.owners]):
         return identity, GitHubPermissions(pull=False, push=False, admin=False)
 
+    writers = {k.lower(): [w.lower() for w in v] for k, v in issuer.writers.items()}.get(target, [])
+    if source.lower() in writers:
+        return identity, GitHubPermissions(pull=True, push=True, admin=False)
+
     own = source.lower() == target
     granted = source.lower() in [g.lower() for g in config.OIDC_READ_GRANTS.get(f"{owner}/{repo}", [])]
     # GitHub: ref is "refs/heads/<branch>". GitLab: ref is the name and ref_type says "branch".
