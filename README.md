@@ -34,6 +34,7 @@ repository whose name the token proves. The IP rule does not apply.
 | GitHub or GitLab CI job | Its repository | Every repository of an owner in `OIDC_READ_OWNERS` | Its repository, from a branch in `OIDC_WRITE_BRANCHES` |
 | Keycloak client `lfs:<owner>/<repo>` | Its client ID | `<owner>/<repo>` | `<owner>/<repo>` |
 | Keycloak client `lfs:<owner>` | Its client ID | Every repository of `<owner>` | Nothing |
+| Keycloak client `lfs:<owner>:write` | Its client ID | Every repository of `<owner>` | Every repository of `<owner>` |
 
 ```sh
 OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://enac-it-sso2.epfl.ch/realms/EPFL":{"claim":"azp","owners":["EPFL-ENAC"],"prefix":"lfs:"}}
@@ -46,6 +47,9 @@ OIDC_WRITE_BRANCHES=["main","dev","stage"]
 - A Keycloak client ID without the `prefix` gets no access. Only ENAC-IT
   creates `lfs:` clients.
 - On GitLab, the branch must also be protected to write.
+- A write can only add a file. The LFS server stores each file under its
+  SHA256 and checks the hash on upload, so a write cannot change or delete
+  a file that a repository uses.
 
 ## GitHub Actions
 

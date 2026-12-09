@@ -91,16 +91,19 @@ def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermiss
     identity = f"{claims['iss']} {source}@{ref}"
     none = GitHubPermissions(pull=False, push=False, admin=False)
 
-    source_owner = source.split("/", 1)[0].lower()
+    source_owner = source.split("/", 1)[0].split(":", 1)[0].lower()
     if not source or (issuer.owners and source_owner not in [o.lower() for o in issuer.owners]):
         return identity, none
     own = source.lower() == f"{owner}/{repo}".lower()
 
     # A service account has no branch. "owner/repo" reads and writes that repository.
-    # "owner" alone reads every repository of that owner.
+    # "owner" reads every repository of that owner, and "owner:write" also writes them.
+    # An upload can only add a file under its own SHA256, never change or delete one.
     if issuer.claim not in CI_CLAIMS:
-        owner_wide = "/" not in source and source.lower() == owner.lower()
-        return identity, GitHubPermissions(pull=own or owner_wide, push=own, admin=False)
+        name, _, mode = source.partition(":")
+        owner_wide = "/" not in name and name.lower() == owner.lower() and mode in ("", "write")
+        org_write = owner_wide and mode == "write"
+        return identity, GitHubPermissions(pull=own or owner_wide, push=own or org_write, admin=False)
 
     same_owner = source_owner == owner.lower()
     org_read = same_owner and source_owner in [o.lower() for o in config.OIDC_READ_OWNERS]

@@ -127,6 +127,16 @@ def test_owner_wide_read_client():
     assert check(token(**reader | {"azp": "EPFL-ENAC"})) == 403
 
 
+def test_owner_wide_write_client():
+    """A Keycloak client "lfs:owner:write" reads and writes every repository of that owner."""
+    writer = {"iss": KEYCLOAK, "azp": "lfs:EPFL-ENAC:write", "aud": "enac-lfs"}
+    assert check(token(**writer), "PUT") == 200
+    assert check(token(**writer), "PUT", repo="EPFL-ENAC/other") == 200
+    assert check(token(**writer | {"azp": "lfs:someone:write"}), "PUT", repo="someone/data") == 403
+    assert check(token(**writer | {"azp": "lfs:EPFL-ENAC:admin"})) == 403
+    assert check(token(**writer | {"azp": f"lfs:{DATA}:write"}), "PUT") == 403
+
+
 def test_invalid_tokens():
     assert check(token(repository=DATA, aud="other")) == 401
     assert check(token(repository=DATA, exp=time.time() - 10)) == 401

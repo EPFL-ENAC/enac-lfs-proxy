@@ -12,7 +12,8 @@ class OidcIssuer(BaseModel):
     # create a group with the name of a GitHub organization.
     owners: list[str] = []
     # Service accounts only: the client ID must start with this prefix, for example "lfs:".
-    # Then "lfs:owner" reads every repository of owner, "lfs:owner/repo" reads and writes repo.
+    # "lfs:owner" reads every repository of owner, "lfs:owner:write" also writes them,
+    # and "lfs:owner/repo" reads and writes repo.
     prefix: str = ""
 
 
