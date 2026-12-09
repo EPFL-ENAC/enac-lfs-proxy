@@ -28,7 +28,7 @@ class Config(BaseSettings):
     GITHUB_CLIENT_SECRET: str
     GITHUB_PERMISSIONS_CACHE_TTL_SECONDS: int = 60
 
-    # CI tokens (OIDC): a job reads its own LFS repository, and writes to it from these branches.
+    # Tokens of trusted issuers (OIDC). A CI job writes its own repository from these branches.
     OIDC_AUDIENCE: str = "enac-lfs"
     OIDC_ISSUERS: dict[str, OidcIssuer] = {
         "https://token.actions.githubusercontent.com": OidcIssuer(claim="repository"),

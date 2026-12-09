@@ -20,8 +20,7 @@ async def login(request: Request):
     params = {
         "client_id": config.GITHUB_CLIENT_ID,
         "redirect_uri": f"{config.APP_URL}/auth/callback",
-        # "repo": GitHub shows the permissions on a private repository only with this scope.
-        "scope": "read:user repo",
+        "scope": "read:user read:repo",
     }
     github_authorize_url = f"https://github.com/login/oauth/authorize?{urlencode(params)}"
     return RedirectResponse(url=github_authorize_url)

@@ -127,7 +127,7 @@ async def authorize(request: Request, owner: str, repo: str, method: str, client
     """
     None if `method` may run on `owner/repo` with the request's credentials, else the
     401 to send back. Insufficient permissions raise a 403 (and GitHub errors their own code).
-    A CI token (OIDC) passes on its claims. The full access token always passes.
+    A token of a trusted issuer (OIDC) passes on its claims. The full access token always passes.
     Other credentials are filtered by IP and permissions.
     """
     username = None
@@ -143,8 +143,6 @@ async def authorize(request: Request, owner: str, repo: str, method: str, client
             username, token = decoded_credentials.split(":", 1)
         except (ValueError, UnicodeDecodeError):
             logger.warning(f"Invalid Basic auth header format in access attempt to {owner}/{repo} from {client_ip}")
-    elif scheme.lower() == "bearer":
-        username, token = "bearer", encoded_credentials.strip()
 
     if not username or not token:
         logger.info(f"Missing basic auth info in access attempt to {owner}/{repo} from {client_ip}")
@@ -153,8 +151,8 @@ async def authorize(request: Request, owner: str, repo: str, method: str, client
             headers={"WWW-Authenticate": 'Basic realm="Git LFS Repository"'},
         )
 
-    # A CI token (JWT of a trusted issuer), as the Basic password or as a Bearer token.
-    # It carries its own identity: no IP rule, and no fallback to the paths below.
+    # A token of a trusted issuer (a JWT), as the Basic password. It carries its own
+    # identity: no IP rule, and no fallback to the paths below.
     issuer = oidc.unverified_issuer(token)
     if issuer:
         identity, permissions = oidc.permissions(await oidc.verify(token, issuer), owner, repo)

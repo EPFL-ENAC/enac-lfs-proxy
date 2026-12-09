@@ -1,4 +1,4 @@
-"""CI tokens: a GitHub Actions or GitLab CI job proves its repository and ref with a signed JWT (OIDC)."""
+"""Tokens of trusted issuers (OIDC): CI jobs of GitHub and GitLab, and Keycloak service accounts."""
 
 import logging
 import time
@@ -13,9 +13,9 @@ from api.models.auth import GitHubPermissions
 logger = logging.getLogger("uvicorn.error")
 
 JWKS_TTL_SECONDS = 3600
+JWKS_MIN_REFRESH_SECONDS = 60
 # Claims that name the repository of a CI job: GitHub Actions, GitLab CI.
 CI_CLAIMS = ("repository", "project_path")
-JWKS_MIN_REFRESH_SECONDS = 60
 
 # issuer -> (time of fetch, JWKS)
 _jwks_cache: dict[str, tuple[float, dict]] = {}

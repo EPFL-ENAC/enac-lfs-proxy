@@ -59,18 +59,15 @@ def token(pem=PEM, algorithm="RS256", **claims):
     return jwt.encode(claims, pem, algorithm=algorithm, headers={"kid": "k1"})
 
 
-def check(tok, method="POST", repo=DATA, bearer=False):
+def check(tok, method="POST", repo=DATA):
     """Status of the auth check for `method` on `repo`: POST is a read (batch), PUT is a write."""
-    auth = {"auth": ("git", tok)} if not bearer else {"headers": {"Authorization": f"Bearer {tok}"}}
     headers = {"X-Original-URL": f"https://lfs/api/{repo}/objects/batch", "X-Original-Method": method}
-    headers |= auth.pop("headers", {})
-    return TestClient(app).get("/internal/auth-check", headers=headers, **auth).status_code
+    return TestClient(app).get("/internal/auth-check", headers=headers, auth=("git", tok)).status_code
 
 
 def test_own_repository():
     own = token(repository=DATA)
     assert check(own) == 200
-    assert check(own, bearer=True) == 200
     assert check(own, "PUT") == 200
     assert check(token(repository="epfl-enac/DATA")) == 200  # GitHub names ignore case
 
