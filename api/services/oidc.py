@@ -13,6 +13,8 @@ from api.models.auth import GitHubPermissions
 logger = logging.getLogger("uvicorn.error")
 
 JWKS_TTL_SECONDS = 3600
+# Claims that name the repository of a CI job: GitHub Actions, GitLab CI.
+CI_CLAIMS = ("repository", "project_path")
 JWKS_MIN_REFRESH_SECONDS = 60
 
 # issuer -> (time of fetch, JWKS)
@@ -89,6 +91,10 @@ def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermiss
     writers = {k.lower(): [w.lower() for w in v] for k, v in issuer.writers.items()}.get(target, [])
     if source.lower() in writers:
         return identity, GitHubPermissions(pull=True, push=True, admin=False)
+    # The repository and ref rule below is for CI tokens only. Any other caller (a
+    # service account) gets the writers list above and nothing else.
+    if issuer.claim not in CI_CLAIMS:
+        return identity, GitHubPermissions(pull=False, push=False, admin=False)
 
     own = source.lower() == target
     granted = source.lower() in [g.lower() for g in config.OIDC_READ_GRANTS.get(f"{owner}/{repo}", [])]

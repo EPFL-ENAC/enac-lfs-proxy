@@ -110,6 +110,10 @@ def test_service_account():
     assert check(token(**backend | {"azp": "other-client"}), "PUT") == 403
     # The list belongs to its issuer: a GitHub job named like the client gets nothing.
     assert check(token(repository="lfs-backend"), "PUT") == 403
+    # A client named like a repository does not get the CI rule or a read grant.
+    assert check(token(**backend | {"azp": DATA}), "PUT") == 403
+    assert check(token(**backend | {"azp": DATA})) == 403
+    assert check(token(**backend | {"azp": "EPFL-ENAC/site"})) == 403
     # Keycloak tokens need the audience too.
     assert check(token(**backend | {"aud": "account"})) == 401
 
