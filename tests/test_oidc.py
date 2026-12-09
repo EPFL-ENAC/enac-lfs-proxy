@@ -6,11 +6,12 @@ import time
 os.environ.setdefault("GITHUB_CLIENT_ID", "test")
 os.environ.setdefault("GITHUB_CLIENT_SECRET", "test")
 
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from jose import jwk, jwt
+from jwt.algorithms import RSAAlgorithm
 
 from api.config import OidcIssuer, config
 from api.main import app
@@ -27,7 +28,7 @@ def make_key(kid: str):
     pem = key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     ).decode()
-    public = jwk.construct(key.public_key(), "RS256").to_dict() | {"kid": kid, "use": "sig", "alg": "RS256"}
+    public = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True) | {"kid": kid, "use": "sig", "alg": "RS256"}
     return pem, public
 
 

@@ -4,8 +4,9 @@ import logging
 import time
 
 import httpx
+import jwt
 from fastapi import HTTPException
-from jose import JWTError, jwt
+from jwt import PyJWKSet, PyJWTError
 
 from api.config import config
 from api.models.auth import GitHubPermissions
@@ -24,8 +25,8 @@ _jwks_cache: dict[str, tuple[float, dict]] = {}
 def unverified_issuer(token: str) -> str | None:
     """The `iss` of a JWT from a trusted issuer, read before any signature check. None: not ours."""
     try:
-        issuer = jwt.get_unverified_claims(token).get("iss")
-    except JWTError:
+        issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")
+    except PyJWTError:
         return None
     return issuer if issuer in config.OIDC_ISSUERS else None
 
@@ -56,22 +57,26 @@ async def verify(token: str, issuer: str) -> dict:
     """The claims of `token`, or a 401. `issuer` is a key of config.OIDC_ISSUERS."""
 
     def decode(jwks: dict) -> dict:
+        try:
+            key = PyJWKSet.from_dict(jwks)[jwt.get_unverified_header(token).get("kid", "")]
+        except (KeyError, PyJWTError) as e:
+            raise PyJWTError(f"no signing key for this token: {e}")
         return jwt.decode(
             token,
-            jwks,
+            key.key,
             algorithms=["RS256"],
             audience=config.OIDC_AUDIENCE,
             issuer=issuer,
-            options={"require_exp": True, "require_aud": True, "require_iss": True},
+            options={"require": ["exp", "aud", "iss"]},
         )
 
     try:
         try:
             return decode(await get_jwks(issuer, JWKS_TTL_SECONDS))
-        except JWTError:
+        except PyJWTError:
             # The issuer may have rotated its keys since the last fetch.
             return decode(await get_jwks(issuer, JWKS_MIN_REFRESH_SECONDS))
-    except JWTError as e:
+    except PyJWTError as e:
         logger.info(f"Refused a token of {issuer}: {e}")
         raise HTTPException(status_code=401, detail=f"Invalid token: {e}")
 
