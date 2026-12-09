@@ -77,31 +77,32 @@ async def verify(token: str, issuer: str) -> dict:
 
 
 def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermissions]:
-    """Who the token is (for the log) and what it may do on the LFS repository `owner/repo`."""
+    """Who the token is (for the log) and what it can do on the LFS repository `owner/repo`.
+
+    The convention: a caller writes only the repository whose name it proves. A CI token
+    carries the name of its repository. A service account carries it as its client ID.
+    """
     issuer = config.OIDC_ISSUERS[claims["iss"]]
     source = str(claims.get(issuer.claim, ""))
     ref = str(claims.get("ref", ""))
     identity = f"{claims['iss']} {source}@{ref}"
-    target = f"{owner}/{repo}".lower()
+    none = GitHubPermissions(pull=False, push=False, admin=False)
 
     source_owner = source.split("/", 1)[0].lower()
     if not source or (issuer.owners and source_owner not in [o.lower() for o in issuer.owners]):
-        return identity, GitHubPermissions(pull=False, push=False, admin=False)
+        return identity, none
+    own = source.lower() == f"{owner}/{repo}".lower()
 
-    writers = {k.lower(): [w.lower() for w in v] for k, v in issuer.writers.items()}.get(target, [])
-    if source.lower() in writers:
-        return identity, GitHubPermissions(pull=True, push=True, admin=False)
-    # The repository and ref rule below is for CI tokens only. Any other caller (a
-    # service account) gets the writers list above and nothing else.
+    # A service account (a backend) has no branch: it reads and writes its own repository.
     if issuer.claim not in CI_CLAIMS:
-        return identity, GitHubPermissions(pull=False, push=False, admin=False)
+        return identity, GitHubPermissions(pull=own, push=own, admin=False)
 
-    own = source.lower() == target
-    granted = source.lower() in [g.lower() for g in config.OIDC_READ_GRANTS.get(f"{owner}/{repo}", [])]
+    same_owner = source_owner == owner.lower()
+    org_read = same_owner and source_owner in [o.lower() for o in config.OIDC_READ_OWNERS]
     # GitHub: ref is "refs/heads/<branch>". GitLab: ref is the name and ref_type says "branch".
     is_branch = ref.startswith("refs/heads/") or claims.get("ref_type") == "branch"
     branch = ref.removeprefix("refs/heads/") if is_branch else None
     # GitLab says if the ref is protected. GitHub does not, so the branch list decides alone.
     protected = str(claims.get("ref_protected", "true")) == "true"
     push = own and protected and branch in config.OIDC_WRITE_BRANCHES
-    return identity, GitHubPermissions(pull=own or granted, push=push, admin=False)
+    return identity, GitHubPermissions(pull=own or org_read, push=push, admin=False)

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: in-progress
 issue: none, pull request 5
 last_updated: 2026-12-09
 summary: Each caller proves its repository. No shared token writes all ENAC LFS data.
@@ -15,14 +15,14 @@ set up a repository.
 
 ## The rule
 
-A caller writes only the LFS repository whose name it proves. The
+The rule is a convention, not a configuration. A caller writes only the LFS repository whose name it proves. The
 `.lfsconfig` of a repository already uses this name, for example
 `https://enac-it-git-lfs.epfl.ch/api/EPFL-ENAC/eesd-modern-masonry-walls-data`.
 The proxy compares the proved name with the path of the request.
 
 | Caller | Proof of the repository | Reads | Writes |
 | --- | --- | --- | --- |
-| CI job, GitHub or GitLab | The platform signs the repository name (OIDC token) | Every repository of its organization | Its own repository, from `main` or `dev` |
+| CI job, GitHub or GitLab | The platform signs the repository name (OIDC token) | Every repository of its organization | Its own repository, from `main`, `dev` or `stage` |
 | Backend | The Keycloak client ID is the repository name | Its repository | Its repository |
 | Person | GitHub permission on the repository | What GitHub allows | What GitHub allows |
 | Break-glass account | The full-access token, in Infisical only | All | All |
@@ -44,7 +44,7 @@ write client.
 
 ## Work
 
-### 1. Proxy: the rule in code (pull request 5)
+### 1. Proxy: the rule in code (pull request 5, done 2026-12-09)
 
 1. Add the service account rule. If the client ID of a Keycloak token
    equals `owner/repo` of the request, the client can read and write.

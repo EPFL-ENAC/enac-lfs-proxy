@@ -11,9 +11,6 @@ class OidcIssuer(BaseModel):
     # Owners this issuer may speak for. Empty: any. Set it for GitLab, where a user can
     # create a group with the name of a GitHub organization.
     owners: list[str] = []
-    # LFS repository -> callers of this issuer that may read and write it, from any ref.
-    # For service accounts (backends, bots), which have no repository and no branch.
-    writers: dict[str, list[str]] = {}
 
 
 class Config(BaseSettings):
@@ -33,9 +30,9 @@ class Config(BaseSettings):
     OIDC_ISSUERS: dict[str, OidcIssuer] = {
         "https://token.actions.githubusercontent.com": OidcIssuer(claim="repository"),
     }
-    OIDC_WRITE_BRANCHES: list[str] = ["main", "dev"]
-    # LFS repository -> other repositories whose jobs may read it.
-    OIDC_READ_GRANTS: dict[str, list[str]] = {}
+    OIDC_WRITE_BRANCHES: list[str] = ["main", "dev", "stage"]
+    # A CI job of one of these owners reads every LFS repository of its own owner.
+    OIDC_READ_OWNERS: list[str] = []
 
 
 @lru_cache()

@@ -33,21 +33,21 @@ repository and which ref the job runs for:
 
 - A job reads the LFS repository that has the same `owner/repo` name.
 - A job writes to it only from a branch in `OIDC_WRITE_BRANCHES`. On GitLab the branch must also be protected.
-- If `OIDC_READ_GRANTS` lists a job's repository for another LFS repository, the job reads it.
+- If `OIDC_READ_OWNERS` lists the owner of the job, the job reads every LFS repository of that owner.
 - The IP rule does not apply to these tokens.
 
 | Variable | Default | Role |
 | --- | --- | --- |
 | `OIDC_AUDIENCE` | `enac-lfs` | The `aud` a token must carry. |
 | `OIDC_ISSUERS` | GitHub Actions | Trusted issuers: the claim that holds `owner/repo`, and the owners that the issuer can speak for (empty: any). |
-| `OIDC_WRITE_BRANCHES` | `["main","dev"]` | Branches whose jobs can write. |
-| `OIDC_READ_GRANTS` | `{}` | LFS repository → other repositories whose jobs can read it. |
+| `OIDC_WRITE_BRANCHES` | `["main","dev","stage"]` | Branches whose jobs can write. |
+| `OIDC_READ_OWNERS` | `[]` | Owners whose jobs read every LFS repository of the same owner. |
 
 Each value is JSON. To trust the EPFL GitLab too:
 
 ```sh
 OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://gitlab.epfl.ch":{"claim":"project_path","owners":["EPFL-ENAC"]}}
-OIDC_READ_GRANTS={"EPFL-ENAC/eesd-modern-masonry-walls-data":["EPFL-ENAC/eesd-modern-masonry-walls-db"]}
+OIDC_READ_OWNERS=["EPFL-ENAC"]
 ```
 
 Set `owners` for GitLab. If you do not, a GitLab user who creates a group
@@ -56,16 +56,19 @@ with the name of a GitHub organization can read and write its LFS files.
 ## Service accounts (backends and bots)
 
 A backend is not a CI job, so it has no repository and no branch. It gets a
-token from a Keycloak client with the client credentials grant. The token
-carries the client ID in `azp`. The issuer's `writers` list names the LFS
-repositories that each client can read and write:
+token from a Keycloak client with the client credentials grant. The rule is
+a naming convention: the client ID is the name of the LFS repository, for
+example `EPFL-ENAC/eesd-modern-masonry-walls-data`. The client reads and
+writes that repository only. No list in this configuration names it.
 
 ```sh
-OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://<keycloak>/realms/<realm>":{"claim":"azp","writers":{"EPFL-ENAC/eesd-modern-masonry-walls-data":["lfs-eesd-mmw-db"]}}}
+OIDC_ISSUERS={"https://token.actions.githubusercontent.com":{"claim":"repository"},"https://<keycloak>/realms/<realm>":{"claim":"azp","owners":["EPFL-ENAC"]}}
 ```
 
-The Keycloak client needs an audience mapper that adds `enac-lfs` to the
-access token. A client that is not in a `writers` list gets no access.
+The Keycloak client needs service accounts only, RS256 signatures, and an
+audience mapper that adds `enac-lfs` to the access token. A person who can
+create a client with a repository name can write that repository, so only
+ENAC-IT creates clients in this realm.
 
 ## GitHub Actions
 

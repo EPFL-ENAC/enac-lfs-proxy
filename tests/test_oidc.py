@@ -47,10 +47,10 @@ def setup(monkeypatch):
         {
             GITHUB: OidcIssuer(claim="repository"),
             GITLAB: OidcIssuer(claim="project_path", owners=["EPFL-ENAC"]),
-            KEYCLOAK: OidcIssuer(claim="azp", writers={DATA: ["lfs-backend"]}),
+            KEYCLOAK: OidcIssuer(claim="azp", owners=["EPFL-ENAC"]),
         },
     )
-    monkeypatch.setattr(config, "OIDC_READ_GRANTS", {DATA: ["EPFL-ENAC/site"]})
+    monkeypatch.setattr(config, "OIDC_READ_OWNERS", ["EPFL-ENAC"])
     oidc._jwks_cache.clear()
 
 
@@ -76,6 +76,8 @@ def test_own_repository():
 
 
 def test_write_needs_a_listed_branch():
+    for branch in ("main", "dev", "stage"):
+        assert check(token(repository=DATA, ref=f"refs/heads/{branch}"), "PUT") == 200
     assert check(token(repository=DATA, ref="refs/heads/feature"), "PUT") == 403
     assert check(token(repository=DATA, ref="refs/pull/3/merge"), "PUT") == 403
     assert check(token(repository=DATA, ref="refs/tags/main"), "PUT") == 403
@@ -83,11 +85,12 @@ def test_write_needs_a_listed_branch():
 
 
 def test_other_repository():
-    assert check(token(repository="EPFL-ENAC/other")) == 403
-    assert check(token(repository="evil/data")) == 403
-    # A read grant gives no write.
+    # A job of a listed owner reads every repository of that owner, and writes none.
     assert check(token(repository="EPFL-ENAC/site")) == 200
     assert check(token(repository="EPFL-ENAC/site"), "PUT") == 403
+    # Another owner reads nothing here, and nothing of its own unless listed.
+    assert check(token(repository="evil/data")) == 403
+    assert check(token(repository="evil/site"), repo="evil/data") == 403
 
 
 def test_gitlab():
@@ -102,18 +105,16 @@ def test_gitlab():
 
 
 def test_service_account():
-    """A Keycloak client writes the repositories listed for it, from no repository and no ref."""
-    backend = {"iss": KEYCLOAK, "azp": "lfs-backend", "aud": ["enac-lfs", "account"]}
+    """A Keycloak client named like a repository reads and writes that repository only."""
+    backend = {"iss": KEYCLOAK, "azp": DATA, "aud": ["enac-lfs", "account"]}
     assert check(token(**backend), "PUT") == 200
+    assert check(token(**backend | {"ref": "refs/heads/feature"}), "PUT") == 200  # no branch rule
     assert check(token(**backend), repo="epfl-enac/DATA") == 200
+    # No organization read for service accounts.
     assert check(token(**backend), repo="EPFL-ENAC/other") == 403
-    assert check(token(**backend | {"azp": "other-client"}), "PUT") == 403
-    # The list belongs to its issuer: a GitHub job named like the client gets nothing.
-    assert check(token(repository="lfs-backend"), "PUT") == 403
-    # A client named like a repository does not get the CI rule or a read grant.
-    assert check(token(**backend | {"azp": DATA}), "PUT") == 403
-    assert check(token(**backend | {"azp": DATA})) == 403
-    assert check(token(**backend | {"azp": "EPFL-ENAC/site"})) == 403
+    assert check(token(**backend | {"azp": "lfs-backend"}), "PUT") == 403
+    # The issuer speaks for its listed owners only.
+    assert check(token(**backend | {"azp": "someone/repo"}), "PUT", repo="someone/repo") == 403
     # Keycloak tokens need the audience too.
     assert check(token(**backend | {"aud": "account"})) == 401
 
