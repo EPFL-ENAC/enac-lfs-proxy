@@ -16,6 +16,7 @@ jobs:
     secrets:
       token: ${{ secrets.CD_TOKEN }}
     with:
+      skip_vulnerability_scan: false
       org: epfl-enac
       repo: git-lfs
       image_name: lfs-proxy
