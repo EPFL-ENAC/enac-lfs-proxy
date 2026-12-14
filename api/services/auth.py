@@ -123,7 +123,7 @@ async def get_user_permissions(username: str, token: str, owner: str, repo: str)
         return permissions
 
     except httpx.RequestError as e:
-        logger.info("Cannot get user permissions: GitHub API request error", e)
+        logger.info(f"Cannot get user permissions: GitHub API request error: {e!r}")
         raise HTTPException(status_code=502, detail="GitHub API error")
 
 
