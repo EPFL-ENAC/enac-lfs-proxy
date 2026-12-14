@@ -91,7 +91,10 @@ def permissions(claims: dict, owner: str, repo: str) -> tuple[str, GitHubPermiss
     source = str(claims.get(issuer.claim, ""))
     if issuer.claim not in CI_CLAIMS:
         # A service account counts only with the prefix, then the rest is its scope.
-        source = source[len(issuer.prefix) :] if source.startswith(issuer.prefix) else ""
+        # An issuer with no prefix gives nothing: a bare client ID such as "owner/repo" must
+        # not count as a scope.
+        has_prefix = bool(issuer.prefix) and source.startswith(issuer.prefix)
+        source = source[len(issuer.prefix) :] if has_prefix else ""
     ref = str(claims.get("ref", ""))
     identity = f"{claims['iss']} {source}@{ref}"
     none = GitHubPermissions(pull=False, push=False, admin=False)
