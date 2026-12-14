@@ -1,5 +1,6 @@
 import base64
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -60,7 +61,9 @@ async def proxy_request(request: Request, method: str, path: str, query_params: 
 
     logger.info(f"Proxying request: {method} {path} from {client_ip}")
     logger.debug(f"Full URL: {url}")
-    logger.debug(f"Request headers: {dict(request.headers)}")
+    # Never log the credentials: the Authorization value is a GitHub or OIDC token.
+    shown = {k: "<hidden>" if k.lower() in ("authorization", "cookie") else v for k, v in request.headers.items()}
+    logger.debug(f"Request headers: {shown}")
 
     # Hop-by-hop headers belong to the client's connection, not to the one to the backend.
     hop_by_hop = {"host", "connection", "keep-alive", "te", "trailers", "transfer-encoding", "upgrade"}
@@ -123,6 +126,26 @@ async def proxy_request(request: Request, method: str, path: str, query_params: 
     )
 
 
+def same_secret(given: str, expected: str) -> bool:
+    """Compare in constant time, so that the time of the answer does not leak the secret."""
+    return secrets.compare_digest(given.encode(), expected.encode())
+
+
+def lfs_repository(path: str) -> tuple[str, str] | None:
+    """The (owner, repo) of an LFS path `/api/<owner>/<repo>/...`, or None.
+
+    The path is forwarded as it is, so it must name one repository only. A path with a
+    `.` or `..` segment, an empty segment, or an encoded slash or dot can be authorized
+    for one repository and resolved to another by a server that normalizes it.
+    """
+    parts = path.strip("/").split("/")
+    lowered = path.lower()
+    odd = any(p in ("", ".", "..") for p in parts) or "\\" in path
+    if len(parts) < 3 or parts[0] != "api" or odd or any(e in lowered for e in ("%2e", "%2f", "%5c")):
+        return None
+    return parts[1], parts[2]
+
+
 async def authorize(request: Request, owner: str, repo: str, method: str, client_ip: str) -> Response | None:
     """
     None if `method` may run on `owner/repo` with the request's credentials, else the
@@ -167,9 +190,9 @@ async def authorize(request: Request, owner: str, repo: str, method: str, client
     # Admin access for internal API token
     if (
         config.FULL_ACCESS_USERNAME is not None
-        and username == config.FULL_ACCESS_USERNAME
         and config.FULL_ACCESS_TOKEN is not None
-        and token == config.FULL_ACCESS_TOKEN
+        and same_secret(username, config.FULL_ACCESS_USERNAME)
+        and same_secret(token, config.FULL_ACCESS_TOKEN)
     ):
         logger.info("Granting full access via internal API token")
         permissions = GitHubPermissions(pull=True, push=True, admin=True)
@@ -195,12 +218,12 @@ async def auth_check(request: Request):
     method = request.headers.get("x-original-method", "")
     client_ip = request.headers.get("x-real-ip", "unknown")
 
-    path_parts = path.strip("/").split("/")
-    if len(path_parts) < 3 or path_parts[0] != "api" or not method:
+    repository = lfs_repository(path)
+    if repository is None or not method:
         logger.warning(f"Auth check without a usable X-Original-URL / X-Original-Method: {method} {path}")
         return Response(status_code=403)
 
-    refusal = await authorize(request, path_parts[1], path_parts[2], method, client_ip)
+    refusal = await authorize(request, *repository, method, client_ip)
     return refusal or Response(status_code=200)
 
 
@@ -212,12 +235,14 @@ async def proxy_all(request: Request, full_path: str):
     """
     logger.info(f"Received request for path: {full_path}")
 
-    path_parts = full_path.strip("/").split("/")
-    if len(path_parts) < 3 or path_parts[0] != "api":
+    # The raw path, before any decoding: it is what goes to the backend.
+    raw_path = request.scope.get("raw_path", b"").decode("latin-1")
+    repository = lfs_repository(full_path)
+    if repository is None or lfs_repository(raw_path) is None:
         raise HTTPException(status_code=400, detail="Invalid path format")
 
     client_ip = request.client.host if request.client else "unknown"
-    refusal = await authorize(request, path_parts[1], path_parts[2], request.method, client_ip)
+    refusal = await authorize(request, *repository, request.method, client_ip)
     if refusal:
         return refusal
 
